@@ -80,3 +80,16 @@ EOF
   run bash "$SCRIPT" --charts "$BATS_TEST_TMPDIR/c2"
   [ "$status" -eq 0 ]
 }
+
+@test "images in several documents are separate, the separator is not an image" {
+  two() { printf 'kind: A
+image: a:%s
+---
+kind: B
+spec: {image: b:%s}
+' "$1" "$2"; }
+  run bash -c "$(declare -f two); two 1.0 2.0 | bash '$BATS_TEST_DIRNAME/../scripts/check-images.sh'"
+  [ "$status" -eq 0 ]
+  run bash -c "$(declare -f two); two 1.0 latest | bash '$BATS_TEST_DIRNAME/../scripts/check-images.sh'"
+  [ "$status" -ne 0 ]
+}
