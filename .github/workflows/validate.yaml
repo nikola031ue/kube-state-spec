@@ -219,14 +219,23 @@ jobs:
           done
           [ "$(kubectl auth can-i list configmaps -A --as system:serviceaccount:monitoring:monitoring-grafana)" = yes ]
           # The only route leads to Grafana.
-          [ "$(kubectl -n monitoring get ingress -o jsonpath='{.items[*].spec.rules[*].host}')" = grafana.localhost ]
+          hosts="$(kubectl -n monitoring get ingress -o jsonpath='{.items[*].spec.rules[*].host}')"
+          echo "routes: $hosts"
+          [ "$hosts" = grafana.localhost ]
           kubectl -n traefik port-forward svc/traefik 19443:443 >/dev/null 2>&1 &
-          sleep 3
-          code() { curl -sk -o /dev/null -w '%{http_code}' --resolve grafana.localhost:19443:127.0.0.1 "$@"; }
-          [ "$(code https://grafana.localhost:19443/api/search)" = 401 ]
-          [ "$(code https://grafana.localhost:19443/metrics)" != 200 ]
-          [ "$(code -u "admin:$(cat "$RUNNER_TEMP/grafana-pw")" https://grafana.localhost:19443/api/search)" = 200 ]
-          [ "$(code -u admin:admin https://grafana.localhost:19443/api/search)" = 401 ]
+          code() { curl -sk -o /dev/null -w '%{http_code}' --resolve grafana.localhost:19443:127.0.0.1 "$@" || true; }
+          expect() { # what expected-code curl-args...
+            local what="$1" want="$2" got=""; shift 2
+            for _ in $(seq 30); do got="$(code "$@")"; [ "$got" = "$want" ] && break; sleep 2; done
+            echo "$what: $got (expected $want)"
+            [ "$got" = "$want" ]
+          }
+          url=https://grafana.localhost:19443
+          expect "sign-in page" 200 "$url/login"
+          expect "search without sign-in" 401 "$url/api/search"
+          expect "search with the default password" 401 -u admin:admin "$url/api/search"
+          expect "search signed in" 200 -u "admin:$(cat "$RUNNER_TEMP/grafana-pw")" "$url/api/search"
+          expect "Grafana's own metrics" 404 "$url/metrics"
           rm "$RUNNER_TEMP/grafana-pw"
           # Shop and operator state and the host's file systems are measured.
           kubectl -n monitoring port-forward svc/kps-prometheus 19090:9090 >/dev/null 2>&1 &
