@@ -174,6 +174,10 @@ kube-state-metrics:
                     path: [status, conditions]
                     labelsFromPath: {type: [type], reason: [reason]}
                     valueFrom: [status]
+              - name: created            # PaymentsNotRead counts from here at the earliest
+                each:
+                  type: Gauge
+                  gauge: {path: [metadata, creationTimestamp]}
               - name: scanned_through_time
                 each:
                   type: Gauge
