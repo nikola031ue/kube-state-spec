@@ -1,0 +1,40 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: monitoring
+  namespace: flux-system
+spec:
+  interval: 10m
+  # Upstream chart: allowed only at the exact version in .github/upstream-charts.yaml.
+  url: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
+  ref:
+    tag: "94.2.2"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: monitoring
+  namespace: flux-system
+spec:
+  interval: 10m
+  releaseName: monitoring
+  targetNamespace: monitoring
+  install:
+    createNamespace: true
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  dependsOn:
+    - name: prometheus-crds
+    - name: shophub
+    - name: shophub-discord
+  chartRef:
+    kind: OCIRepository
+    name: monitoring
+  valuesFrom:
+    - kind: ConfigMap
+      name: monitoring-values
+      valuesKey: values.yaml

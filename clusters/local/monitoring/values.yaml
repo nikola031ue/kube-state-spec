@@ -1,0 +1,185 @@
+# Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter (spec 006, contracts/monitoring.md).
+# No secrets: Grafana's sign-in is Secret "monitoring-grafana", made by hand (README "Monitoring").
+# Every container has a memory limit; the sum of all monitoring releases stays under 2.5 GB (CI check
+# "memory", spec 006 SC-011).
+fullnameOverride: kps
+crds:
+  enabled: false                     # release prometheus-crds
+# Not reachable or not useful on Docker Desktop.
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeProxy: {enabled: false}
+coreDns: {enabled: false}
+windowsMonitoring: {enabled: false}
+# Our own rules and dashboards are in the shophub chart.
+defaultRules: {create: false}
+
+prometheusOperator:
+  admissionWebhooks: {enabled: false}
+  tls: {enabled: false}
+  resources:
+    requests: {cpu: 10m, memory: 40Mi}
+    limits: {memory: 64Mi}
+  prometheusConfigReloader:
+    resources:
+      requests: {cpu: 5m, memory: 16Mi}
+      limits: {memory: 32Mi}
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 2GB
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    # Objects of every release count, not only this one's.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 50m, memory: 300Mi}
+      limits: {memory: 512Mi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 3Gi}}
+
+alertmanager:
+  alertmanagerSpec:
+    # Alert routes come from AlertmanagerConfigs: the platform's (shophub-discord) and one per shop.
+    alertmanagerConfigSelector: {}
+    alertmanagerConfigNamespaceSelector: {}
+    # The default would give each config only its own namespace's alerts (research R1).
+    alertmanagerConfigMatcherStrategy: {type: None}
+    resources:
+      requests: {cpu: 5m, memory: 32Mi}
+      limits: {memory: 64Mi}
+
+grafana:
+  admin:
+    existingSecret: monitoring-grafana
+  # The chart's own role may read every Secret in the cluster; ours only what the sidecar needs
+  # (extraManifests).
+  rbac:
+    useExistingClusterRole: monitoring-grafana-dashboards
+  defaultDashboardsEnabled: false
+  testFramework: {enabled: false}
+  resources:
+    requests: {cpu: 20m, memory: 160Mi}
+    limits: {memory: 448Mi}
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [grafana.localhost]       # the default certificate covers it (README "Local HTTPS")
+  grafana.ini:
+    server: {root_url: "https://grafana.localhost"}
+    analytics: {reporting_enabled: false, check_for_updates: false, check_for_plugin_updates: false}
+    auth.anonymous: {enabled: false}
+    users: {allow_sign_up: false}
+    metrics: {enabled: false}        # served without sign-in on the public port (FR-006)
+    security: {cookie_secure: true, disable_gravatar: true}
+  serviceMonitor: {enabled: false}
+  sidecar:
+    resources:
+      requests: {cpu: 5m, memory: 64Mi}
+      limits: {memory: 112Mi}
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+      resource: configmap            # never Secrets
+    datasources: {enabled: false}
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - {name: Prometheus, type: prometheus, uid: prometheus, access: proxy, url: "http://kps-prometheus.monitoring:9090", isDefault: true}
+
+prometheus-node-exporter:
+  # With the host's network, every pod could read the port: NetworkPolicies don't apply there (FR-006).
+  # The cluster's network numbers come from the kubelet.
+  hostNetwork: false
+  service: {listenOnAllInterfaces: true}
+  hostRootFsMount: {enabled: true, mountPropagation: HostToContainer}
+  resources:
+    requests: {cpu: 5m, memory: 16Mi}
+    limits: {memory: 48Mi}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 5m, memory: 32Mi}
+    limits: {memory: 96Mi}
+  rbac:
+    extraRules:
+      - {apiGroups: [shophub.io], resources: [shops, wallets], verbs: [list, watch]}
+      - {apiGroups: [apiextensions.k8s.io], resources: [customresourcedefinitions], verbs: [list, watch]}
+  # Every default collector we use; not secrets.
+  collectors: [configmaps, cronjobs, daemonsets, deployments, endpointslices, ingresses, jobs, namespaces, networkpolicies,
+               nodes, persistentvolumeclaims, persistentvolumes, pods, replicasets, services, statefulsets, storageclasses]
+  # Shop and Wallet status as metrics, so that no alert depends on the operator (spec 006 R5, K-5).
+  customResourceState:
+    enabled: true
+    config:
+      kind: CustomResourceStateMetrics
+      spec:
+        resources:
+          - groupVersionKind: {group: shophub.io, version: v1alpha1, kind: Shop}
+            metricNamePrefix: shophub_shop
+            labelsFromPath: {shop: [metadata, name], namespace: [metadata, namespace]}
+            metrics:
+              - name: condition
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, conditions]
+                    labelsFromPath: {type: [type], reason: [reason]}
+                    valueFrom: [status]
+              - name: deletion_timestamp
+                each:
+                  type: Gauge
+                  gauge: {path: [metadata, deletionTimestamp], nilIsZero: true}
+          - groupVersionKind: {group: shophub.io, version: v1alpha1, kind: Wallet}
+            metricNamePrefix: shophub_wallet
+            labelsFromPath: {wallet: [metadata, name], namespace: [metadata, namespace], shop: [metadata, labels, shophub.io/shop]}
+            metrics:
+              - name: condition
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, conditions]
+                    labelsFromPath: {type: [type], reason: [reason]}
+                    valueFrom: [status]
+              - name: scanned_through_time
+                each:
+                  type: Gauge
+                  gauge: {path: [status, payments, scannedThroughTime]}
+
+extraManifests:
+  # Grafana's sidecar loads the dashboards: ConfigMaps of every namespace, never Secrets.
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata: {name: monitoring-grafana-dashboards}
+    rules:
+      - {apiGroups: [""], resources: [configmaps], verbs: [get, list, watch]}
+  # Nothing in this namespace answers pods of other namespaces, except Grafana to Traefik (FR-006).
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: monitoring, namespace: monitoring}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+      ingress:
+        - from: [{podSelector: {}}]
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: monitoring-grafana, namespace: monitoring}
+    spec:
+      podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+              podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+          ports: [{protocol: TCP, port: 3000}]

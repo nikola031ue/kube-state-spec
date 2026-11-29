@@ -1,0 +1,4 @@
+# Only the prometheus-operator CRDs (spec 006). They come before the platform's charts, which use them;
+# the stack itself comes last, so its failure can't block the platform (FR-022). Keep this chart at
+# the same prometheus-operator version as the monitoring release.
+{}

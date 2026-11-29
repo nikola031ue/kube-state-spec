@@ -20,6 +20,9 @@ kube-state
         ├── redis-operator/       # OT redis-operator (upstream chart)
         │   ├── helm.yaml
         │   └── values.yaml
+        ├── prometheus-crds/      # monitoring CRDs (upstream chart)
+        │   ├── helm.yaml
+        │   └── values.yaml
         ├── traefik/              # entry point: HTTPS ingress controller (upstream chart)
         │   ├── helm.yaml
         │   └── values.yaml
@@ -29,7 +32,10 @@ kube-state
         ├── shophub/
         │   ├── helm.yaml
         │   └── values.yaml
-        └── shophub-discord/
+        ├── shophub-discord/
+        │   ├── helm.yaml
+        │   └── values.yaml
+        └── monitoring/           # Prometheus, Alertmanager, Grafana (upstream chart)
             ├── helm.yaml
             └── values.yaml
 ```
@@ -96,6 +102,8 @@ allowed **only** at the exact versions in `.github/upstream-charts.yaml`:
 | `cnpg` | `oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg` | 0.29.2 (operator 1.30.2) |
 | `redis-operator` | `oci://ghcr.io/ot-container-kit/charts/redis-operator` | 0.27.0 |
 | `traefik` | `oci://ghcr.io/traefik/helm/traefik` | 42.3.1 (Traefik v3.7.17) |
+| `prometheus-crds` | `oci://ghcr.io/prometheus-community/charts/prometheus-operator-crds` | 33.0.2 (v0.95.2, as `monitoring`) |
+| `monitoring` | `oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack` | 94.2.2 (v0.95.2) |
 
 To bump one, change the release's `helm.yaml` tag **and** its allowlist entry in the same PR; the
 `schema` check fails otherwise.
@@ -107,7 +115,8 @@ the Docker Desktop LoadBalancer, plain HTTP redirected permanently to HTTPS, Ing
 `traefik` as the default. Hosts:
 
 - `https://shophub.localhost`: ShopHub;
-- `https://<shop>.shops.localhost`: each shop (Ingress created by the shop-operator).
+- `https://<shop>.shops.localhost`: each shop (Ingress created by the shop-operator);
+- `https://grafana.localhost`: Grafana ([Monitoring](#monitoring)).
 
 `*.localhost` names resolve to 127.0.0.1 in browsers without any hosts-file entry. Its default
 certificate is the Secret `shophub-tls` in namespace `traefik`. It is made **by hand once per
@@ -117,7 +126,7 @@ private key is never committed (like the Discord token). On Windows, install it 
 
 ```bash
 mkcert -install    # one time per machine: trusts the local CA in the browser / Windows store
-mkcert -cert-file shophub.pem -key-file shophub-key.pem shophub.localhost '*.shops.localhost'
+mkcert -cert-file shophub.pem -key-file shophub-key.pem shophub.localhost '*.shops.localhost' grafana.localhost
 kubectl create namespace traefik
 kubectl create secret tls shophub-tls -n traefik --cert=shophub.pem --key=shophub-key.pem
 rm shophub.pem shophub-key.pem
@@ -195,6 +204,25 @@ Roll out ShopHub 0.3.0 before moving the operator chart to 0.5.0; the `pairing` 
 the other order. A Shop is then deleted through the ShopHub panel or API, not `kubectl delete`; the policy is named
 `shop-operator-shop-delete-guard`.
 
+### Monitoring
+
+Spec 006: Prometheus, Alertmanager and Grafana, in namespace `monitoring`. Only their CRDs
+(`prometheus-crds`) come before the platform; the stack is the **last** release, so if it fails, the
+platform is already installed. Grafana's sign-in is a Secret made **by hand**, once per cluster, with
+a strong password (port 443 listens on every interface of the PC):
+
+```bash
+kubectl create namespace monitoring
+read -rs GRAFANA_PW   # nothing is echoed
+kubectl create secret generic monitoring-grafana -n monitoring \
+  --from-literal=admin-user=admin --from-literal=admin-password="$GRAFANA_PW"
+unset GRAFANA_PW
+```
+
+Without it only the `monitoring` release fails. Open `https://grafana.localhost`. Alerts go to the
+`platform-alerts` Discord channel. The memory limits of all monitoring releases together stay under
+2.5 GB (`memory` check). Dashboards and rules: `shophub` chart.
+
 ## Bring-up
 
 Brings an **empty** local cluster to the state in this repository. Nothing else needs to be
@@ -233,23 +261,21 @@ Expected output on an empty cluster:
 
 ```text
 [cluster] local (context docker-desktop)
-[1/6] cnpg             0.29.2  cnpg-system            installed
-[1/6] cnpg             crds: backups.postgresql.cnpg.io,…,subscriptions.postgresql.cnpg.io Established
-[2/6] redis-operator   0.27.0  redis-operator         installed
-[2/6] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
-[3/6] traefik          42.3.1  traefik                installed
-[3/6] traefik          crds: accesscontrolpolicies.hub.traefik.io,…,uplinks.hub.traefik.io Established
-[4/6] shop-operator    0.5.2   shop-operator-system   installed
-[4/6] shop-operator    crds: discordchannels.shophub.io,shops.shophub.io,wallets.shophub.io Established
-[5/6] shophub          0.2.3   shophub                installed
-[5/6] shophub          crds: none
-[6/6] shophub-discord  0.2.0   shop-operator-system   installed
-[6/6] shophub-discord  crds: none
+[1/8] cnpg             0.29.2  cnpg-system            installed
+[1/8] cnpg             crds: backups.postgresql.cnpg.io,…,subscriptions.postgresql.cnpg.io Established
+[2/8] redis-operator   0.27.0  redis-operator         installed
+[2/8] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
+[3/8] prometheus-crds  33.0.2  monitoring             installed
+[4/8] traefik          42.3.1  traefik                installed
+[5/8] shop-operator    0.5.2   shop-operator-system   installed
+[6/8] shophub          0.2.3   shophub                installed
+[7/8] shophub-discord  0.2.0   shop-operator-system   installed
+[8/8] monitoring       94.2.2  monitoring             installed
 ...
-done: 6 installed, 0 upgraded, 0 unchanged
+done: 8 installed, 0 upgraded, 0 unchanged
 ```
 
-Running it again with no changes prints `done: 0 installed, 0 upgraded, 6 unchanged`. After
+Running it again with no changes prints `done: 0 installed, 0 upgraded, 8 unchanged`. After
 changing a tag or a value, only the affected release is upgraded.
 
 | Env var | Default | Meaning |
@@ -286,6 +312,7 @@ folders stay unchanged (see the plan's risk note about where Flux bootstraps its
 | `schema` | `cluster.yaml` / `helm.yaml` / `values.yaml` rules; `releaseOrder` vs `dependsOn`; chart source = our registry or the upstream allowlist |
 | `charts-exist` | every pinned chart version is pullable anonymously |
 | `render` | every release renders with its `values.yaml`; no missing/`latest` image tags |
+| `memory` | every monitoring container has a memory limit, also those made by prometheus-operator; their sum is at most 2,384 MiB |
 | `pairing` | shop-operator chart ≥ 0.5.0 (Shop delete guard) only with ShopHub `image.tag` ≥ 0.3.0 |
 | `secrets-scan` | no literal secrets in `values.yaml` |
 | `unit` | `bring-up.sh` tests with stubbed `helm`/`kubectl` |
