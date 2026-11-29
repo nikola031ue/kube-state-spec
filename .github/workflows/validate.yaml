@@ -235,7 +235,28 @@ jobs:
           expect "search without sign-in" 401 "$url/api/search"
           expect "search with the default password" 401 -u admin:admin "$url/api/search"
           expect "search signed in" 200 -u "admin:$(cat "$RUNNER_TEMP/grafana-pw")" "$url/api/search"
-          expect "Grafana's own metrics" 404 "$url/metrics"
+          expect "Grafana's own metrics redirect to the sign-in" 302 "$url/metrics"
+          if curl -skL --resolve grafana.localhost:19443:127.0.0.1 "$url/metrics" | grep -q '^grafana_'; then
+            echo "Grafana serves its metrics"; exit 1
+          fi
+          # Other namespaces reach nothing here; the same probe inside the namespace does (control).
+          probe() { # namespace url -> yes/no
+            local pod="probe-$RANDOM" phase=""
+            kubectl -n "$1" run "$pod" --image=busybox:1.36 --restart=Never               --overrides='{"spec":{"terminationGracePeriodSeconds":0}}' -- wget -q -T 5 -O /dev/null "$2" >/dev/null
+            for _ in $(seq 60); do
+              phase="$(kubectl -n "$1" get pod "$pod" -o jsonpath='{.status.phase}')"
+              [[ "$phase" == Succeeded || "$phase" == Failed ]] && break
+              sleep 1
+            done
+            kubectl -n "$1" delete pod "$pod" --wait=false >/dev/null
+            if [ "$phase" = Succeeded ]; then echo yes; elif [ "$phase" = Failed ]; then echo no; else echo "unfinished ($phase)"; fi
+          }
+          for t in kps-prometheus:9090/-/ready kps-alertmanager:9093/-/ready monitoring-kube-state-metrics:8080/metrics                    monitoring-prometheus-node-exporter:9100/metrics monitoring-grafana:80/login; do
+            host="${t%%:*}"; u="http://$host.monitoring.svc.cluster.local:${t#*:}"
+            inside="$(probe monitoring "$u")"; outside="$(probe default "$u")"
+            echo "$host: from monitoring $inside, from default $outside"
+            [ "$inside" = yes ] && [ "$outside" = no ]
+          done
           rm "$RUNNER_TEMP/grafana-pw"
           # Shop and operator state and the host's file systems are measured.
           kubectl -n monitoring port-forward svc/kps-prometheus 19090:9090 >/dev/null 2>&1 &
