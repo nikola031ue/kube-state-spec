@@ -170,7 +170,8 @@ jobs:
         run: |
           set -euo pipefail
           kubectl create namespace monitoring
-          openssl rand -hex 16 > "$RUNNER_TEMP/grafana-pw"
+          openssl rand -hex 16 | tr -d '
+' > "$RUNNER_TEMP/grafana-pw"
           kubectl create secret generic monitoring-grafana -n monitoring --from-literal=admin-user=admin \
             --from-file=admin-password="$RUNNER_TEMP/grafana-pw"
       - name: First bring-up installs every release
