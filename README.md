@@ -268,8 +268,8 @@ Expected output on an empty cluster:
 [3/8] prometheus-crds  33.0.2  monitoring             installed
 [4/8] traefik          42.3.1  traefik                installed
 [5/8] shop-operator    0.5.2   shop-operator-system   installed
-[6/8] shophub          0.2.3   shophub                installed
-[7/8] shophub-discord  0.2.0   shop-operator-system   installed
+[6/8] shophub          0.3.0   shophub                installed
+[7/8] shophub-discord  0.3.0   shop-operator-system   installed
 [8/8] monitoring       94.2.2  monitoring             installed
 ...
 done: 8 installed, 0 upgraded, 0 unchanged
