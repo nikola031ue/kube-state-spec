@@ -15,6 +15,29 @@ windowsMonitoring: {enabled: false}
 # Our own rules and dashboards are in the shophub chart.
 defaultRules: {create: false}
 
+kubelet:
+  serviceMonitor:
+    # The chart's list, but the last rule keeps the node itself (id "/"): its network numbers.
+    cAdvisorMetricRelabelings:
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)'
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)'
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_(memory_mapped_file|file_descriptors|tasks_state|threads_max|spec.*)'
+      - sourceLabels: [__name__, scope]
+        action: drop
+        regex: 'container_memory_failures_total;hierarchy'
+      - sourceLabels: [__name__, interface]
+        action: drop
+        regex: 'container_network_.*;(cali|cilium|cni|lxc|nodelocaldns|tunl).*'
+      - sourceLabels: [id, pod]
+        action: drop
+        regex: '/.+;'
+
 prometheusOperator:
   admissionWebhooks: {enabled: false}
   tls: {enabled: false}
