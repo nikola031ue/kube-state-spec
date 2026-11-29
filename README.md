@@ -267,8 +267,8 @@ Expected output on an empty cluster:
 [2/8] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
 [3/8] prometheus-crds  33.0.2  monitoring             installed
 [4/8] traefik          42.3.1  traefik                installed
-[5/8] shop-operator    0.6.0   shop-operator-system   installed
-[6/8] shophub          0.3.1   shophub                installed
+[5/8] shop-operator    0.6.1   shop-operator-system   installed
+[6/8] shophub          0.4.0   shophub                installed
 [7/8] shophub-discord  0.3.0   shop-operator-system   installed
 [8/8] monitoring       94.2.2  monitoring             installed
 ...

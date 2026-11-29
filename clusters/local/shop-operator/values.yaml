@@ -8,7 +8,7 @@ discord:
 # bump this to roll every Shop to a new release.
 shopImage:
   repository: ghcr.io/nikola031ue/shop
-  tag: "0.3.1"
+  tag: "0.4.0"
 # Crypto payments (spec 005). Public settings only. The provider endpoint URL carries an API key
 # and lives in Secret shop-operator-rpc (key "url") in shop-operator-system, created once by hand;
 # see README "Payments". The chart's defaults cover chain id, confirmations and polling.
