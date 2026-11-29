@@ -177,23 +177,30 @@ per cluster:
 ```bash
 kubectl create namespace shop-operator-system   # on an empty cluster; bring-up reuses it
 read -rs RPC_URL   # paste the endpoint, nothing is echoed
+# The endpoint must be Sepolia: this has to print 0xaa36a7.
+curl -s -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}' \
+  -K - <<<"url = \"$RPC_URL\"" | jq -r .result
 kubectl create secret generic shop-operator-rpc -n shop-operator-system --from-literal=url="$RPC_URL"
 unset RPC_URL
 ```
 
 Without it everything still installs; Wallets report `PaymentsWatching=False` with reason
-`RPCCredentialsMissing` and shops refuse checkout.
+`RPCCredentialsMissing`. Shops **still take orders**, but their payments aren't read, so create it
+before the first shop. With an endpoint on another chain, operator 0.4.1+ reports `WrongChain`.
+All reasons: shop-operator README "Payments".
 
 **Version pairing.** shop-operator chart 0.5.0 adds an admission policy that refuses deleting a
 Shop unless ShopHub marked it (`shophub.io/delete-requested`), which ShopHub does from 0.3.0 on.
 Roll out ShopHub 0.3.0 before moving the operator chart to 0.5.0; the `pairing` CI check refuses
-the other order. A Shop is then deleted through the ShopHub panel or API, not `kubectl delete`.
+the other order. A Shop is then deleted through the ShopHub panel or API, not `kubectl delete`; the policy is named
+`shop-operator-shop-delete-guard`.
 
 ## Bring-up
 
 Brings an **empty** local cluster to the state in this repository. Nothing else needs to be
 cloned. The only manual steps are the hand-made Secrets: the TLS certificate (required,
-[Local HTTPS](#local-https)) and the Discord token (optional, [Discord](#discord)).
+[Local HTTPS](#local-https)), the Discord token (optional, [Discord](#discord)) and the Sepolia
+endpoint (needed for payments, [Payments](#payments)).
 
 ### Prerequisites
 
@@ -232,9 +239,9 @@ Expected output on an empty cluster:
 [2/6] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
 [3/6] traefik          42.3.1  traefik                installed
 [3/6] traefik          crds: accesscontrolpolicies.hub.traefik.io,…,uplinks.hub.traefik.io Established
-[4/6] shop-operator    0.4.0   shop-operator-system   installed
+[4/6] shop-operator    0.5.1   shop-operator-system   installed
 [4/6] shop-operator    crds: discordchannels.shophub.io,shops.shophub.io,wallets.shophub.io Established
-[5/6] shophub          0.2.1   shophub                installed
+[5/6] shophub          0.2.2   shophub                installed
 [5/6] shophub          crds: none
 [6/6] shophub-discord  0.2.0   shop-operator-system   installed
 [6/6] shophub-discord  crds: none
