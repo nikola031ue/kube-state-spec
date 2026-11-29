@@ -262,9 +262,22 @@ jobs:
           kubectl -n monitoring port-forward svc/kps-prometheus 19090:9090 >/dev/null 2>&1 &
           sleep 3
           has() { curl -s --get http://127.0.0.1:19090/api/v1/query --data-urlencode "query=$1" | jq -e '.data.result | length > 0' >/dev/null; }
+          # A Shop's and a Wallet's state, as the rules of the shophub chart read it (a Wallet that the
+          # operator doesn't know how to pay, so nothing on any chain is involved).
+          kubectl -n shops apply -f - <<EOF
+          apiVersion: shophub.io/v1alpha1
+          kind: Wallet
+          metadata: {name: cishop-w1, namespace: shops, labels: {shophub.io/shop: cishop}}
+          spec: {address: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"}
+          ---
+          apiVersion: shophub.io/v1alpha1
+          kind: Shop
+          metadata: {name: cishop, namespace: shops, labels: {shophub.io/shop: cishop}}
+          spec: {shopName: CI, availability: standard, database: light, walletRef: {name: cishop-w1}, discordChannelRef: {name: cishop}}
+          EOF
           for q in 'kube_deployment_status_replicas_available{deployment="shop-operator"}' 'up{job="kubelet"} == 1' 'up{job="apiserver"} == 1' \
                    'up{job="node-exporter"} == 1' 'up{job="kube-state-metrics"} == 1' \
-                   'node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs"}' 'container_network_receive_bytes_total{id="/"}'; do
+                   'shophub_shop_condition{shop="cishop", type="Ready"} == 0' 'shophub_shop_deletion_timestamp{shop="cishop"} == 0'                    'shophub_wallet_created{shop="cishop", wallet="cishop-w1"} > 1.7e9 and shophub_wallet_created < time() + 60'                    'shophub_wallet_condition{shop="cishop", wallet="cishop-w1", type="PaymentsWatching"}'                    'node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs"}' 'container_network_receive_bytes_total{id="/"}'; do
             for i in $(seq 45); do has "$q" && break; [ "$i" -lt 45 ] || { echo "no data: $q"; exit 1; }; sleep 2; done
           done
       - name: Second bring-up changes nothing (SC-003)
