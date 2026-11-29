@@ -185,11 +185,20 @@ jobs:
           sleep 3
           code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: shophub.localhost' http://127.0.0.1:18080/)"
           [ "$code" = 301 ] || [ "$code" = 308 ] || { echo "expected a permanent redirect, got $code"; exit 1; }
-          echo | openssl s_client -connect 127.0.0.1:18443 -servername shophub.localhost 2>/dev/null \
-            | openssl x509 -noout -subject | grep -q "shophub.localhost"
-          # headless traefik-proxies resolves to the Traefik pod IP (1st Address line is the DNS server)
-          n="$(kubectl run dnsprobe --image=busybox:1.36 --restart=Never --rm -i --quiet -- \
-            nslookup traefik-proxies.traefik.svc.cluster.local | grep -c '^Address')"
+          subject="$(echo | openssl s_client -connect 127.0.0.1:18443 -servername shophub.localhost 2>/dev/null             | openssl x509 -noout -subject)"
+          echo "certificate: $subject"
+          [[ "$subject" == *shophub.localhost* ]]
+          # headless traefik-proxies resolves to the Traefik pod IP (1st Address line is the DNS server).
+          # The log is read after the pod ended: an attached short pod can end before its output is read.
+          kubectl run dnsprobe --image=busybox:1.36 --restart=Never -- nslookup traefik-proxies.traefik.svc.cluster.local
+          for _ in $(seq 60); do
+            phase="$(kubectl get pod dnsprobe -o jsonpath='{.status.phase}')"
+            [[ "$phase" == Succeeded || "$phase" == Failed ]] && break
+            sleep 1
+          done
+          out="$(kubectl logs dnsprobe)"; kubectl delete pod dnsprobe --wait=false
+          echo "dnsprobe $phase: $out"
+          n="$(grep -c '^Address' <<<"$out" || true)"
           [ "$n" -ge 2 ] || { echo "traefik-proxies did not resolve to a pod IP"; exit 1; }
       - name: Monitoring runs, with Grafana behind its sign-in (spec 006 FR-006, FR-013, SC-009)
         run: |
