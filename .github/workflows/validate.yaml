@@ -42,6 +42,17 @@ jobs:
       - name: Test pairing checker
         run: bats .github/tests/check-pairing.bats
 
+  memory:
+    name: memory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-tools
+      - name: Every monitoring container has a limit; the sum is within 2.5 GB (spec 006 SC-011)
+        run: bash .github/scripts/check-memory.sh
+      - name: Test memory checker
+        run: bats .github/tests/check-memory.bats
+
   secrets-scan:
     name: secrets-scan
     runs-on: ubuntu-latest
@@ -142,17 +153,31 @@ jobs:
         run: |
           set -euo pipefail
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=shophub.localhost" \
-            -addext "subjectAltName=DNS:shophub.localhost,DNS:*.shops.localhost" \
+            -addext "subjectAltName=DNS:shophub.localhost,DNS:*.shops.localhost,DNS:grafana.localhost" \
             -keyout "$RUNNER_TEMP/tls.key" -out "$RUNNER_TEMP/tls.crt" 2>/dev/null
           kubectl create namespace traefik
           kubectl create secret tls shophub-tls -n traefik \
             --cert="$RUNNER_TEMP/tls.crt" --key="$RUNNER_TEMP/tls.key"
           rm "$RUNNER_TEMP/tls.key" "$RUNNER_TEMP/tls.crt"
+      - name: The stack comes after the platform, its CRDs before (spec 006 FR-022)
+        run: |
+          set -euo pipefail
+          order="$(yq '.releaseOrder | join(" ")' clusters/local/cluster.yaml)"
+          echo "$order"
+          [[ "$order" == *"prometheus-crds"*"traefik"*"shop-operator shophub shophub-discord monitoring"* ]]
+          [ "$(yq '[.requiredSecrets[] | select(.namespace == "monitoring")] | length' clusters/local/cluster.yaml)" -eq 0 ]
+      - name: Create a throwaway Grafana Secret (CI only; locally made by hand)
+        run: |
+          set -euo pipefail
+          kubectl create namespace monitoring
+          openssl rand -hex 16 | tr -d '\n' > "$RUNNER_TEMP/grafana-pw"
+          kubectl create secret generic monitoring-grafana -n monitoring --from-literal=admin-user=admin \
+            --from-file=admin-password="$RUNNER_TEMP/grafana-pw"
       - name: First bring-up installs every release
         run: |
           set -euo pipefail
           ./bring-up.sh | tee /tmp/run1.txt
-          grep -q "done: 6 installed, 0 upgraded, 0 unchanged" /tmp/run1.txt
+          grep -q "done: 8 installed, 0 upgraded, 0 unchanged" /tmp/run1.txt
       - name: Traefik serves the default certificate and redirects HTTP
         run: |
           set -euo pipefail
@@ -160,17 +185,93 @@ jobs:
           sleep 3
           code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: shophub.localhost' http://127.0.0.1:18080/)"
           [ "$code" = 301 ] || [ "$code" = 308 ] || { echo "expected a permanent redirect, got $code"; exit 1; }
-          echo | openssl s_client -connect 127.0.0.1:18443 -servername shophub.localhost 2>/dev/null \
-            | openssl x509 -noout -subject | grep -q "shophub.localhost"
-          # headless traefik-proxies resolves to the Traefik pod IP (1st Address line is the DNS server)
-          n="$(kubectl run dnsprobe --image=busybox:1.36 --restart=Never --rm -i --quiet -- \
-            nslookup traefik-proxies.traefik.svc.cluster.local | grep -c '^Address')"
+          subject="$(echo | openssl s_client -connect 127.0.0.1:18443 -servername shophub.localhost 2>/dev/null             | openssl x509 -noout -subject)"
+          echo "certificate: $subject"
+          [[ "$subject" == *shophub.localhost* ]]
+          # headless traefik-proxies resolves to the Traefik pod IP (1st Address line is the DNS server).
+          # The log is read after the pod ended: an attached short pod can end before its output is read.
+          kubectl run dnsprobe --image=busybox:1.36 --restart=Never -- nslookup traefik-proxies.traefik.svc.cluster.local
+          for _ in $(seq 60); do
+            phase="$(kubectl get pod dnsprobe -o jsonpath='{.status.phase}')"
+            [[ "$phase" == Succeeded || "$phase" == Failed ]] && break
+            sleep 1
+          done
+          out="$(kubectl logs dnsprobe)"; kubectl delete pod dnsprobe --wait=false
+          echo "dnsprobe $phase: $out"
+          n="$(grep -c '^Address' <<<"$out" || true)"
           [ "$n" -ge 2 ] || { echo "traefik-proxies did not resolve to a pod IP"; exit 1; }
+      - name: Monitoring runs, with Grafana behind its sign-in (spec 006 FR-006, FR-013, SC-009)
+        run: |
+          set -euo pipefail
+          kubectl -n monitoring rollout status deploy/monitoring-grafana --timeout=180s
+          for s in prometheus-kps-prometheus alertmanager-kps-alertmanager; do
+            for _ in $(seq 60); do kubectl -n monitoring get sts "$s" >/dev/null 2>&1 && break; sleep 2; done
+            kubectl -n monitoring rollout status "sts/$s" --timeout=180s
+          done
+          # Every running container has a limit, also the ones made by prometheus-operator.
+          kubectl -n monitoring get pod -o json | jq -e '[.items[].spec.containers[] | select(.resources.limits.memory == null)] | length == 0'
+          # Grafana and kube-state-metrics can't read Secrets.
+          for sa in monitoring-grafana monitoring-kube-state-metrics; do
+            kubectl -n monitoring get sa "$sa" >/dev/null
+            for verb in get list watch; do
+              [ "$(kubectl auth can-i "$verb" secrets -A --as "system:serviceaccount:monitoring:$sa")" = no ] || { echo "$sa can $verb secrets"; exit 1; }
+            done
+          done
+          [ "$(kubectl auth can-i list configmaps -A --as system:serviceaccount:monitoring:monitoring-grafana)" = yes ]
+          # The only route leads to Grafana.
+          hosts="$(kubectl -n monitoring get ingress -o jsonpath='{.items[*].spec.rules[*].host}')"
+          echo "routes: $hosts"
+          [ "$hosts" = grafana.localhost ]
+          kubectl -n traefik port-forward svc/traefik 19443:443 >/dev/null 2>&1 &
+          code() { curl -sk -o /dev/null -w '%{http_code}' --resolve grafana.localhost:19443:127.0.0.1 "$@" || true; }
+          expect() { # what expected-code curl-args...
+            local what="$1" want="$2" got=""; shift 2
+            for _ in $(seq 30); do got="$(code "$@")"; [ "$got" = "$want" ] && break; sleep 2; done
+            echo "$what: $got (expected $want)"
+            [ "$got" = "$want" ]
+          }
+          url=https://grafana.localhost:19443
+          expect "sign-in page" 200 "$url/login"
+          expect "search without sign-in" 401 "$url/api/search"
+          expect "search with the default password" 401 -u admin:admin "$url/api/search"
+          expect "search signed in" 200 -u "admin:$(cat "$RUNNER_TEMP/grafana-pw")" "$url/api/search"
+          expect "Grafana's own metrics redirect to the sign-in" 302 "$url/metrics"
+          if curl -skL --resolve grafana.localhost:19443:127.0.0.1 "$url/metrics" | grep -q '^grafana_'; then
+            echo "Grafana serves its metrics"; exit 1
+          fi
+          # Other namespaces reach nothing here; the same probe inside the namespace does (control).
+          probe() { # namespace url -> yes/no
+            local pod="probe-$RANDOM" phase=""
+            kubectl -n "$1" run "$pod" --image=busybox:1.36 --restart=Never               --overrides='{"spec":{"terminationGracePeriodSeconds":0}}' -- wget -q -T 5 -O /dev/null "$2" >/dev/null
+            for _ in $(seq 60); do
+              phase="$(kubectl -n "$1" get pod "$pod" -o jsonpath='{.status.phase}')"
+              [[ "$phase" == Succeeded || "$phase" == Failed ]] && break
+              sleep 1
+            done
+            kubectl -n "$1" delete pod "$pod" --wait=false >/dev/null
+            if [ "$phase" = Succeeded ]; then echo yes; elif [ "$phase" = Failed ]; then echo no; else echo "unfinished ($phase)"; fi
+          }
+          for t in kps-prometheus:9090/-/ready kps-alertmanager:9093/-/ready monitoring-kube-state-metrics:8080/metrics                    monitoring-prometheus-node-exporter:9100/metrics monitoring-grafana:80/login; do
+            host="${t%%:*}"; u="http://$host.monitoring.svc.cluster.local:${t#*:}"
+            inside="$(probe monitoring "$u")"; outside="$(probe default "$u")"
+            echo "$host: from monitoring $inside, from default $outside"
+            [ "$inside" = yes ] && [ "$outside" = no ]
+          done
+          rm "$RUNNER_TEMP/grafana-pw"
+          # Shop and operator state and the host's file systems are measured.
+          kubectl -n monitoring port-forward svc/kps-prometheus 19090:9090 >/dev/null 2>&1 &
+          sleep 3
+          has() { curl -s --get http://127.0.0.1:19090/api/v1/query --data-urlencode "query=$1" | jq -e '.data.result | length > 0' >/dev/null; }
+          for q in 'kube_deployment_status_replicas_available{deployment="shop-operator"}' 'up{job="kubelet"} == 1' 'up{job="apiserver"} == 1' \
+                   'up{job="node-exporter"} == 1' 'up{job="kube-state-metrics"} == 1' \
+                   'node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs"}' 'container_network_receive_bytes_total{id="/"}'; do
+            for i in $(seq 45); do has "$q" && break; [ "$i" -lt 45 ] || { echo "no data: $q"; exit 1; }; sleep 2; done
+          done
       - name: Second bring-up changes nothing (SC-003)
         run: |
           set -euo pipefail
           ./bring-up.sh | tee /tmp/run2.txt
-          grep -q "done: 0 installed, 0 upgraded, 6 unchanged" /tmp/run2.txt
+          grep -q "done: 0 installed, 0 upgraded, 8 unchanged" /tmp/run2.txt
           revs="$(helm history shophub -n shophub -o json | jq length)"
           [ "$revs" -eq 1 ] || { echo "shophub has $revs revisions, expected 1"; exit 1; }
       - name: Wrong context is refused (FR-021)

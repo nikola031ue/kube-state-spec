@@ -25,7 +25,7 @@ else
     elif [[ "${last##*:}" == latest ]]; then
       errors+=("image '$img' uses the 'latest' tag — pin an explicit version")
     fi
-  done < <(yq eval-all '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' -)
+  done < <(yq eval-all -N '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' -)
 fi
 
 if ((${#errors[@]})); then
