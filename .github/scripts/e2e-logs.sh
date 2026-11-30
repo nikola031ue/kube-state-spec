@@ -95,8 +95,8 @@ req 2 "/s500" "${B[@]}"
 curl -sk -o /dev/null --resolve "$OTHER.shops.localhost:29443:127.0.0.1" "https://$OTHER.shops.localhost:29443/s404/other"
 for _ in 1 2 3 4 5; do curl -s -o /dev/null -H "Host: $HOST" http://127.0.0.1:29080/s404/plain; done
 
-# Whole lines only: a cut one can still hold the host.
-WHOLE='|~ "\"time\":\"[^\"]+\"}$"'
+# Whole lines only, as in the dashboards: a cut or damaged one can still hold the host.
+WHOLE='|~ `^[{]("[A-Za-z_-]+":("([^"\\]|\\.)*"|[0-9]+),?)+[}]$`'
 UNREADABLE="(sum(count_over_time({log=\"access\"} ${WHOLE/|~/!~} [1h])) or vector(0)) + (sum(count_over_time({log=\"access\"} $WHOLE | json | __error__!=\"\" [1h])) or vector(0))"
 LOG="{log=\"access\"} $WHOLE |= \"$HOST\" | json host=\"RequestHost\", status=\"DownstreamStatus\", path=\"RequestPath\", client=\"ClientHost\", agent=\"[\\\"request_User-Agent\\\"]\", bytes=\"DownstreamContentSize\" | __error__=\"\" | host=\"$HOST\" | path!=\"/warmup\""
 expect "all requests" "sum(count_over_time($LOG [1h]))" 62
@@ -182,7 +182,8 @@ curl -s http://127.0.0.1:13100/loki/api/v1/labels | jq -e '.data | index("shop")
 # --- Rights: the collector lists pods and nothing more; Loki has none.
 sa=system:serviceaccount:monitoring:alloy
 [ "$(kubectl auth can-i list pods -A --as "$sa")" = yes ]
-for r in secrets configmaps nodes pods/log; do [ "$(kubectl auth can-i get "$r" -A --as "$sa" 2>/dev/null)" = no ] || fail "alloy can get $r"; done
+for r in secrets configmaps nodes; do [ "$(kubectl auth can-i get "$r" -A --as "$sa" 2>/dev/null)" = no ] || fail "alloy can get $r"; done
+[ "$(kubectl auth can-i get pods --subresource=log -A --as "$sa")" = no ] || fail "alloy can read logs through the API"
 for s in "$sa" system:serviceaccount:monitoring:loki; do [ "$(kubectl auth can-i list secrets -A --as "$s")" = no ] || fail "$s lists secrets"; done
 
 # --- Traefik's metrics: Prometheus only. The public port is the control.
