@@ -245,3 +245,14 @@ extraManifests:
             - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: shophub}}
               podSelector: {matchLabels: {app.kubernetes.io/name: shophub}}
           ports: [{protocol: TCP, port: 4318}]
+  # Tempo's chart can't add objects. Only what TargetDown and a look at its memory need.
+  - apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata: {name: tempo, namespace: monitoring}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/name: tempo}}
+      podMetricsEndpoints:
+        - port: prom-metrics
+          relabelings: [{targetLabel: job, replacement: tempo}]
+          metricRelabelings:
+            - {sourceLabels: [__name__], regex: "tempo_discarded_spans_total|process_resident_memory_bytes", action: keep}

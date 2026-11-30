@@ -63,6 +63,19 @@ same "this namespace reaches Prometheus (control)" "$(probe monitoring ci=probe 
 same "this namespace reads (control)" "$(probe monitoring ci=probe 3200/ready)" 200
 for p in 4317 14268 9411; do same "port $p is closed, also here" "$(probe monitoring ci=probe $p/)" refused; done
 
+# --- Prometheus measures it (the alert TargetDown needs that).
+kubectl -n monitoring port-forward svc/kps-prometheus 29090:9090 >/dev/null 2>&1 &
+sleep 2
+for q in 'up{job="tempo"} == 1' 'process_resident_memory_bytes{job="tempo"}'; do
+  for i in $(seq 60); do
+    n="$(curl -s --get http://127.0.0.1:29090/api/v1/query --data-urlencode "query=$q" | jq '.data.result | length')"
+    [[ "$n" == 1 ]] && break
+    [[ "$i" -lt 60 ]] || fail "$q: $n results"
+    sleep 2
+  done
+done
+echo "Prometheus measures Tempo"
+
 # --- Grafana: the data source, and the link from a log entry.
 kubectl -n monitoring port-forward svc/monitoring-grafana 23000:80 >/dev/null 2>&1 &
 sleep 3
