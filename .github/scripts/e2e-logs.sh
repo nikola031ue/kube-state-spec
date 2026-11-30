@@ -159,11 +159,14 @@ has "the operator" '{namespace="shop-operator-system", app="shop-operator"}'
 has "ShopHub" '{namespace="shophub", app="shophub"}'
 has "ShopHub's database" '{namespace="shophub", app="postgresql"}'
 has "the entry point's own log" '{namespace="traefik", app="traefik", log=""}'
+# The last line is written while the pod is being deleted. (Pods are discovered every 5 s: one that is
+# deleted before that is not collected.)
 kubectl -n shops run "$ID-old" --labels="app.kubernetes.io/name=shop,shophub.io/shop=$ID" --image=busybox:1.36 \
-  --restart=Never -- sh -c "echo $MARK; sleep 20"
-kubectl -n shops wait "pod/$ID-old" --for=condition=Ready --timeout=60s
-kubectl -n shops delete pod "$ID-old" --grace-period=0 --force
-expect "a deleted copy's line" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK\" | pod=\"$ID-old\" [1h]))" 1
+  --restart=Never -- sh -c "trap 'echo $MARK-last; exit 0' TERM; echo $MARK-first; while :; do sleep 1; done"
+expect "a copy's line" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK-first\" | pod=\"$ID-old\" [1h]))" 1
+kubectl -n shops delete pod "$ID-old" --timeout=60s
+expect "the deleted copy's last line" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK-last\" | pod=\"$ID-old\" [1h]))" 1
+expect "its first line, after the delete" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK-first\" | pod=\"$ID-old\" [1h]))" 1
 # A restarted collector neither repeats nor loses a line.
 kubectl -n monitoring rollout restart ds/alloy
 kubectl -n monitoring rollout status ds/alloy --timeout=180s
