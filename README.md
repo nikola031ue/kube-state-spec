@@ -206,8 +206,8 @@ the other order. A Shop is then deleted through the ShopHub panel or API, not `k
 
 ### Monitoring
 
-Spec 006: Prometheus, Alertmanager and Grafana, in namespace `monitoring`. Only their CRDs
-(`prometheus-crds`) come before the platform; the stack is the **last** release, so if it fails, the
+Spec 006: Prometheus, Alertmanager, Grafana, Loki and Alloy, in namespace `monitoring`. Only their CRDs
+(`prometheus-crds`) come before the platform; the stack (with Loki and Alloy, the logs) comes **last**, so if it fails, the
 platform is already installed. Grafana's sign-in is a Secret made **by hand**, once per cluster, with
 a strong password (port 443 listens on every interface of the PC):
 
@@ -261,21 +261,23 @@ Expected output on an empty cluster:
 
 ```text
 [cluster] local (context docker-desktop)
-[1/8] cnpg             0.29.2  cnpg-system            installed
-[1/8] cnpg             crds: backups.postgresql.cnpg.io,…,subscriptions.postgresql.cnpg.io Established
-[2/8] redis-operator   0.27.0  redis-operator         installed
-[2/8] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
-[3/8] prometheus-crds  33.0.2  monitoring             installed
-[4/8] traefik          42.3.1  traefik                installed
-[5/8] shop-operator    0.6.1   shop-operator-system   installed
-[6/8] shophub          0.4.0   shophub                installed
-[7/8] shophub-discord  0.3.0   shop-operator-system   installed
-[8/8] monitoring       94.2.2  monitoring             installed
+[1/10] cnpg             0.29.2  cnpg-system            installed
+[1/10] cnpg             crds: backups.postgresql.cnpg.io,…,subscriptions.postgresql.cnpg.io Established
+[2/10] redis-operator   0.27.0  redis-operator         installed
+[2/10] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
+[3/10] prometheus-crds  33.0.2  monitoring             installed
+[4/10] traefik          42.3.1  traefik                installed
+[5/10] shop-operator    0.6.1   shop-operator-system   installed
+[6/10] shophub          0.4.0   shophub                installed
+[7/10] shophub-discord  0.3.0   shop-operator-system   installed
+[8/10] monitoring       94.2.2  monitoring             installed
+[9/10] loki             21.6.4  monitoring             installed
+[10/10] alloy           1.16.0  monitoring             installed
 ...
-done: 8 installed, 0 upgraded, 0 unchanged
+done: 10 installed, 0 upgraded, 0 unchanged
 ```
 
-Running it again with no changes prints `done: 0 installed, 0 upgraded, 8 unchanged`. After
+Running it again with no changes prints `done: 0 installed, 0 upgraded, 10 unchanged`. After
 changing a tag or a value, only the affected release is upgraded.
 
 | Env var | Default | Meaning |

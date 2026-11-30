@@ -7,6 +7,7 @@ ingressClass:
   name: traefik
 ports:
   web:
+    observability: {accessLogs: false}   # only HTTPS is counted: a redirect isn't a second request
     http:
       redirections:
         entryPoint:          # plain HTTP -> HTTPS, permanent
@@ -19,7 +20,33 @@ service:
     externalTrafficPolicy: Local   # keep the real client address
 providers:
   kubernetesCRD:
+    safeNaming: true         # two resources never share one name (spec 006 FR-009)
     defaultTLSResourcesNamespace: traefik   # only this namespace may define the default TLSStore
+# Spec 006 FR-008, contracts/monitoring.md "Access log": JSON on stdout, read by Alloy. Only these
+# fields; no query, no header but the browser's name. Traefik's own log stays in text.
+accessLog:
+  enabled: true
+  format: json
+  fields:
+    defaultMode: drop
+    names:
+      ClientHost: keep
+      DownstreamContentSize: keep
+      DownstreamStatus: keep
+      Duration: keep
+      RequestHost: keep          # names exactly one target: shophub.localhost or <id>.shops.localhost
+      RequestMethod: keep
+      RequestPath: keep
+      StartUTC: keep
+    headers:
+      defaultMode: drop
+      names: {User-Agent: keep}
+    queryParameters: {defaultMode: drop}
+metrics:
+  prometheus:
+    # Names made from routes aren't unambiguous, so they are in no metric (FR-009).
+    addServicesLabels: false
+    addRoutersLabels: false
 tlsStore:
   default:
     defaultCertificate:
@@ -41,3 +68,25 @@ extraObjects:
         - name: web
           port: 8000
           targetPort: web
+  # The public ports for everyone; the metrics port only for Prometheus (spec 006 FR-006). The kubelet's
+  # checks of port 8080 come from the node, which NetworkPolicies don't apply to.
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: traefik, namespace: traefik}
+    spec:
+      podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      policyTypes: [Ingress]
+      ingress:
+        - ports: [{protocol: TCP, port: 8000}, {protocol: TCP, port: 8443}]
+        - from:
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+              podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+          ports: [{protocol: TCP, port: 9100}]
+  - apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata: {name: traefik, namespace: traefik}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      podMetricsEndpoints:
+        - port: metrics
+          relabelings: [{targetLabel: job, replacement: traefik}]

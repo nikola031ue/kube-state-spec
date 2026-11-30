@@ -1,0 +1,51 @@
+# Log store (spec 006 FR-007, FR-021; contracts/monitoring.md): one copy on disk. No secrets, no route;
+# the NetworkPolicy "monitoring" (release monitoring) admits only pods of this namespace.
+deploymentMode: Monolithic
+loki:
+  auth_enabled: false
+  analytics: {reporting_enabled: false}
+  commonConfig: {replication_factor: 1}
+  storage: {type: filesystem}
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: {prefix: index_, period: 24h}
+  limits_config:
+    retention_period: 24h            # Loki's minimum; the disk is bounded by it and by the intake
+    ingestion_rate_mb: 1
+    ingestion_burst_size_mb: 2
+    # A line that is too long is cut, not lost: the traffic panels then show it as unreadable.
+    max_line_size_truncate: true
+    max_query_series: 5000           # visitors and paths; over it a panel shows an error, not a wrong number
+  compactor: {retention_enabled: true, delete_request_store: filesystem}
+  query_range: {cache_results: false}
+singleBinary:
+  replicas: 1
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 288Mi}
+  persistence: {enabled: true, size: 3Gi}
+write: {replicas: 0}
+read: {replicas: 0}
+backend: {replicas: 0}
+gateway: {enabled: false}
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+sidecar: {rules: {enabled: false}}   # would read every Secret
+extraObjects:
+  # Only what the dashboards and TargetDown need; Loki exposes thousands of series.
+  - apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata: {name: loki, namespace: monitoring}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/name: loki}}
+      podMetricsEndpoints:
+        - port: http-metrics
+          relabelings: [{targetLabel: job, replacement: loki}]
+          metricRelabelings:
+            - {sourceLabels: [__name__], regex: "loki_discarded_samples_total|loki_ingester_memory_(chunks|streams)|process_resident_memory_bytes", action: keep}
