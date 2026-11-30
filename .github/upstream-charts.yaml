@@ -15,5 +15,7 @@ charts:
     version: 94.2.2
   - url: oci://ghcr.io/grafana-community/helm-charts/loki
     version: 21.6.4
+  - url: oci://ghcr.io/grafana-community/helm-charts/tempo
+    version: 3.2.1
   - url: oci://ghcr.io/grafana/helm-charts/alloy
     version: 1.16.0

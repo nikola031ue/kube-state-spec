@@ -15,6 +15,7 @@ releaseOrder:                    # every release folder exactly once, dependenci
   - monitoring                   # after the platform: its failure must not block it (spec 006 FR-022)
   - loki                         # logs
   - alloy                        # log collector
+  - tempo                        # traces
 requiredSecrets:                 # hand-made Secrets (never in git); bring-up.sh checks them
   - name: shophub-tls            # before installing anything and stops with `help` if missing
     namespace: traefik

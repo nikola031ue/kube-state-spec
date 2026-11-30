@@ -35,7 +35,16 @@ kube-state
         ├── shophub-discord/
         │   ├── helm.yaml
         │   └── values.yaml
-        └── monitoring/           # Prometheus, Alertmanager, Grafana (upstream chart)
+        ├── monitoring/           # Prometheus, Alertmanager, Grafana (upstream chart)
+        │   ├── helm.yaml
+        │   └── values.yaml
+        ├── loki/                 # logs (upstream chart)
+        │   ├── helm.yaml
+        │   └── values.yaml
+        ├── alloy/                # log collector (upstream chart)
+        │   ├── helm.yaml
+        │   └── values.yaml
+        └── tempo/                # traces (upstream chart)
             ├── helm.yaml
             └── values.yaml
 ```
@@ -104,6 +113,9 @@ allowed **only** at the exact versions in `.github/upstream-charts.yaml`:
 | `traefik` | `oci://ghcr.io/traefik/helm/traefik` | 42.3.1 (Traefik v3.7.17) |
 | `prometheus-crds` | `oci://ghcr.io/prometheus-community/charts/prometheus-operator-crds` | 33.0.2 (v0.95.2, as `monitoring`) |
 | `monitoring` | `oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack` | 94.2.2 (v0.95.2) |
+| `loki` | `oci://ghcr.io/grafana-community/helm-charts/loki` | 21.6.4 (Loki 3.7.11) |
+| `alloy` | `oci://ghcr.io/grafana/helm-charts/alloy` | 1.16.0 (Alloy 1.22.0) |
+| `tempo` | `oci://ghcr.io/grafana-community/helm-charts/tempo` | 3.2.1 (Tempo 3.1.1) |
 
 To bump one, change the release's `helm.yaml` tag **and** its allowlist entry in the same PR; the
 `schema` check fails otherwise.
@@ -261,23 +273,24 @@ Expected output on an empty cluster:
 
 ```text
 [cluster] local (context docker-desktop)
-[1/10] cnpg             0.29.2  cnpg-system            installed
-[1/10] cnpg             crds: backups.postgresql.cnpg.io,…,subscriptions.postgresql.cnpg.io Established
-[2/10] redis-operator   0.27.0  redis-operator         installed
-[2/10] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
-[3/10] prometheus-crds  33.0.2  monitoring             installed
-[4/10] traefik          42.3.1  traefik                installed
-[5/10] shop-operator    0.6.2   shop-operator-system   installed
-[6/10] shophub          0.5.0   shophub                installed
-[7/10] shophub-discord  0.3.0   shop-operator-system   installed
-[8/10] monitoring       94.2.2  monitoring             installed
-[9/10] loki             21.6.4  monitoring             installed
-[10/10] alloy           1.16.0  monitoring             installed
+[1/11] cnpg             0.29.2  cnpg-system            installed
+[1/11] cnpg             crds: backups.postgresql.cnpg.io,…,subscriptions.postgresql.cnpg.io Established
+[2/11] redis-operator   0.27.0  redis-operator         installed
+[2/11] redis-operator   crds: redis.redis.redis.opstreelabs.in,… Established
+[3/11] prometheus-crds  33.0.2  monitoring             installed
+[4/11] traefik          42.3.1  traefik                installed
+[5/11] shop-operator    0.6.2   shop-operator-system   installed
+[6/11] shophub          0.5.0   shophub                installed
+[7/11] shophub-discord  0.3.0   shop-operator-system   installed
+[8/11] monitoring       94.2.2  monitoring             installed
+[9/11] loki             21.6.4  monitoring             installed
+[10/11] alloy           1.16.0  monitoring             installed
+[11/11] tempo           3.2.1   monitoring             installed
 ...
-done: 10 installed, 0 upgraded, 0 unchanged
+done: 11 installed, 0 upgraded, 0 unchanged
 ```
 
-Running it again with no changes prints `done: 0 installed, 0 upgraded, 10 unchanged`. After
+Running it again with no changes prints `done: 0 installed, 0 upgraded, 11 unchanged`. After
 changing a tag or a value, only the affected release is upgraded.
 
 | Env var | Default | Meaning |
