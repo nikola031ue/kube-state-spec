@@ -51,7 +51,7 @@ prometheusOperator:
 
 prometheus:
   prometheusSpec:
-    retention: 3d
+    retention: 1d
     retentionSize: 2GB
     scrapeInterval: 30s
     evaluationInterval: 30s
