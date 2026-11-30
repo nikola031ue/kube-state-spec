@@ -44,6 +44,11 @@ data:
       location /s404 { return 404; }
       location /s500 { return 500; }
     }
+    server {
+      listen 8082;
+      default_type text/plain;
+      location /metrics { return 200 'http_request_duration_seconds_count{code="200",method="GET",endpoint="/api/items"} 3\n'; }
+    }
 ---
 apiVersion: v1
 kind: Pod
@@ -52,6 +57,7 @@ spec:
   containers:
     - name: web
       image: nginx:1.29.3-alpine
+      ports: [{name: metrics, containerPort: 8082}]
       volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]
   volumes: [{name: conf, configMap: {name: $1-conf}}]
 ---
@@ -212,6 +218,13 @@ pq() { curl -s --get http://127.0.0.1:39090/api/v1/query --data-urlencode "query
 for q in 'up{job="traefik"} == 1' 'up{job="loki"} == 1' 'up{job="alloy"} == 1' 'traefik_entrypoint_requests_total' 'loki_write_dropped_entries_total'; do
   for i in $(seq 60); do [ "$(pq "$q")" -gt 0 ] && break; [ "$i" -lt 60 ] || fail "no data: $q"; sleep 2; done
 done
+# The app's route is the label "route" (charts shophub 0.5.0, shop-operator 0.6.2).
+curl -sk -o /dev/null --resolve shophub.localhost:29443:127.0.0.1 https://shophub.localhost:29443/api/session
+for q in "http_request_duration_seconds_count{shop=\"$ID\", route=\"/api/items\"} == 3" 'http_request_duration_seconds_count{namespace="shophub", route!=""}'; do
+  for i in $(seq 60); do [ "$(pq "$q")" -gt 0 ] && break; [ "$i" -lt 60 ] || fail "no data: $q"; sleep 2; done
+  echo "route: $q"
+done
+[ "$(pq 'http_request_duration_seconds_count{exported_endpoint!=""}')" -eq 0 ] || fail "the label exported_endpoint is still there"
 [ "$(pq 'traefik_service_requests_total')" -eq 0 ] || fail "a metric carries Traefik's names"
 [ "$(pq 'sum(loki_write_dropped_entries_total) == 0')" -gt 0 ] || fail "log lines were dropped"
 kubectl -n shops delete pod "$ID-web" "$OTHER-web" --wait=false
