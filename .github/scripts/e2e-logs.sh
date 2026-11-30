@@ -95,7 +95,7 @@ req 2 "/s500" "${B[@]}"
 curl -sk -o /dev/null --resolve "$OTHER.shops.localhost:29443:127.0.0.1" "https://$OTHER.shops.localhost:29443/s404/other"
 for _ in 1 2 3 4 5; do curl -s -o /dev/null -H "Host: $HOST" http://127.0.0.1:29080/s404/plain; done
 
-LOG="{log=\"access\"} |= \"$HOST\" | json host=\"RequestHost\", status=\"DownstreamStatus\", path=\"RequestPath\", client=\"ClientHost\", agent=\"request_User-Agent\", bytes=\"DownstreamContentSize\" | __error__=\"\" | host=\"$HOST\" | path!=\"/warmup\""
+LOG="{log=\"access\"} |= \"$HOST\" | json host=\"RequestHost\", status=\"DownstreamStatus\", path=\"RequestPath\", client=\"ClientHost\", agent=\"[\\\"request_User-Agent\\\"]\", bytes=\"DownstreamContentSize\" | __error__=\"\" | host=\"$HOST\" | path!=\"/warmup\""
 expect "all requests" "sum(count_over_time($LOG [1h]))" 62
 expect "2xx and 3xx" "sum(count_over_time($LOG | status=~\"[23]..\" [1h]))" 50
 expect "4xx and 5xx" "sum(count_over_time($LOG | status=~\"[45]..\" [1h]))" 12
