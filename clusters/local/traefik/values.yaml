@@ -7,7 +7,6 @@ ingressClass:
   name: traefik
 ports:
   web:
-    observability: {accessLogs: false}   # only HTTPS is counted: a redirect isn't a second request
     http:
       redirections:
         entryPoint:          # plain HTTP -> HTTPS, permanent
@@ -22,6 +21,7 @@ providers:
   kubernetesCRD:
     safeNaming: true         # two resources never share one name (spec 006 FR-009)
     defaultTLSResourcesNamespace: traefik   # only this namespace may define the default TLSStore
+# The redirect from plain HTTP is internal and not logged, so it isn't counted as a second request.
 # Spec 006 FR-008, contracts/monitoring.md "Access log": JSON on stdout, read by Alloy. Only these
 # fields; no query, no header but the browser's name. Traefik's own log stays in text.
 accessLog:

@@ -93,7 +93,10 @@ req 3 "/s400" "${A[@]}" -X POST --data "body=$SECRET"
 req 2 "/s500" "${B[@]}"
 # Not counted: the other shop, and plain HTTP (only a redirect).
 curl -sk -o /dev/null --resolve "$OTHER.shops.localhost:29443:127.0.0.1" "https://$OTHER.shops.localhost:29443/s404/other"
-for _ in 1 2 3 4 5; do curl -s -o /dev/null -H "Host: $HOST" http://127.0.0.1:29080/s404/plain; done
+for _ in 1 2 3 4 5; do
+  code="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $HOST" http://127.0.0.1:29080/s404/plain)"
+  [[ "$code" == 301 || "$code" == 308 ]] || fail "plain HTTP gave $code"
+done
 
 # Whole lines only, as in the dashboards: a cut or damaged one can still hold the host.
 WHOLE='|~ `^[{]("[A-Za-z_-]+":("([^"\\]|\\.)*"|[0-9]+),?)+[}]$`'
@@ -167,12 +170,21 @@ expect "a copy's line" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK-first\" | 
 kubectl -n shops delete pod "$ID-old" --timeout=60s
 expect "the deleted copy's last line" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK-last\" | pod=\"$ID-old\" [1h]))" 1
 expect "its first line, after the delete" "sum(count_over_time({shop=\"$ID\"} |= \"$MARK-first\" | pod=\"$ID-old\" [1h]))" 1
-# A restarted collector neither repeats nor loses a line.
+# A restarted collector neither repeats nor loses a line. Loki would hide a repeated one, so what it
+# sends again is measured: far less than before the restart.
+sent() {
+  kubectl get --raw "/api/v1/namespaces/monitoring/services/alloy:12345/proxy/metrics" \
+    | awk '/^loki_write_sent_entries_total/ {s += $2} END {printf "%d", s}'
+}
+before="$(sent)"
 kubectl -n monitoring rollout restart ds/alloy
 kubectl -n monitoring rollout status ds/alloy --timeout=180s
 req 1 "/after-restart" "${A[@]}"
 expect "a request after the collector's restart" "sum(count_over_time($LOG | path=\"/after-restart\" [1h]))" 1
 expect "all requests after the collector's restart" "sum(count_over_time($LOG [1h]))" 63
+after="$(sent)"
+echo "entries sent: $before before the restart, $after since"
+(( before > 300 && after > 0 && after * 3 < before )) || fail "the collector read everything again"
 [ "$(val 'sum(count_over_time({namespace="monitoring", app=~"loki|alloy"} [1h]))')" = none ] || fail "Loki or Alloy feeds itself"
 for l in filename stream pod; do
   if curl -s http://127.0.0.1:13100/loki/api/v1/labels | jq -e --arg l "$l" '.data | index($l)' >/dev/null; then fail "label $l"; fi
