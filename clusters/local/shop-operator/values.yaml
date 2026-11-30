@@ -8,7 +8,10 @@ discord:
 # bump this to roll every Shop to a new release.
 shopImage:
   repository: ghcr.io/nikola031ue/shop
-  tag: "0.4.0"
+  tag: "0.5.0"
+# Traces of every shop (spec 006 FR-023): the release "tempo".
+monitoring:
+  otlpEndpoint: http://tempo.monitoring:4318
 # Crypto payments (spec 005). Public settings only. The provider endpoint URL carries an API key
 # and lives in Secret shop-operator-rpc (key "url") in shop-operator-system, created once by hand;
 # see README "Payments". The chart's defaults cover chain id, confirmations and polling.
