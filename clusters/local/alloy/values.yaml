@@ -1,0 +1,143 @@
+# Log collector (spec 006 FR-007, research R9): reads the node's log files and sends them to Loki.
+# No secrets. It may list pods, nothing else; its own port is open only within the namespace.
+crds: {create: false}
+configReloader: {enabled: false}
+controller:
+  type: daemonset
+  volumes:
+    extra:
+      # Where it stopped reading, so a restart neither repeats nor skips lines.
+      - name: positions
+        hostPath: {path: /var/lib/shophub-alloy, type: DirectoryOrCreate}
+rbac:
+  rules:
+    - {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}
+  clusterRules: [{apiGroups: [""], resources: [pods], verbs: [list]}]   # the chart breaks on an empty list
+alloy:
+  enableReporting: false
+  storagePath: /var/lib/alloy
+  resources:
+    requests: {cpu: 10m, memory: 96Mi}
+    limits: {memory: 160Mi}
+  # The log files belong to root.
+  securityContext:
+    runAsUser: 0
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+    seccompProfile: {type: RuntimeDefault}
+  mounts:
+    varlog: true
+    extra:
+      - {name: positions, mountPath: /var/lib/alloy}
+  configMap:
+    content: |
+      discovery.kubernetes "pods" {
+        role = "pod"
+        namespaces {
+          names = ["traefik", "shops", "shophub", "shop-operator-system", "cnpg-system", "redis-operator", "monitoring"]
+        }
+      }
+
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+        // Their own logs would feed themselves.
+        rule {
+          source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "monitoring;(loki|alloy)"
+          action        = "drop"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        // The last match wins.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_name"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_name"]
+          regex         = "shops;s[a-z2-7]{9}-redis-[0-9]+"
+          target_label  = "app"
+          replacement   = "redis"
+        }
+        // The shop: the pod's label; database pods don't carry it, but their name starts with the id.
+        rule {
+          source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_name"]
+          regex         = "shops;(s[a-z2-7]{9})-.+"
+          target_label  = "shop"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_shophub_io_shop"]
+          regex         = "(.+)"
+          target_label  = "shop"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+          separator     = "/"
+          replacement   = "/var/log/pods/*$1/*.log"
+          target_label  = "__path__"
+        }
+      }
+
+      local.file_match "pods" {
+        path_targets = discovery.relabel.pods.output
+        sync_period  = "2s"
+      }
+
+      loki.source.file "pods" {
+        targets    = local.file_match.pods.targets
+        forward_to = [loki.process.pods.receiver]
+      }
+
+      loki.process "pods" {
+        stage.cri { }
+        // The entry point's access log: JSON lines; also one cut in the middle, so that it is seen
+        // as unreadable. Traefik's own log doesn't start with a brace.
+        stage.match {
+          selector = `{namespace="traefik"} |~ "^[{]"`
+          stage.static_labels {
+            values = { log = "access" }
+          }
+        }
+        // Pods come and go; as a label each would be a stream of its own.
+        stage.structured_metadata {
+          values = { pod = "" }
+        }
+        stage.label_drop {
+          values = ["filename", "pod", "stream"]
+        }
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      loki.write "loki" {
+        endpoint {
+          url = "http://loki.monitoring:3100/loki/api/v1/push"
+        }
+      }
+extraObjects:
+  - apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata: {name: alloy, namespace: monitoring}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/name: alloy}}
+      podMetricsEndpoints:
+        - port: http-metrics
+          relabelings: [{targetLabel: job, replacement: alloy}]
+          metricRelabelings:
+            - {sourceLabels: [__name__], regex: "loki_write_(dropped|sent)_entries_total|process_resident_memory_bytes", action: keep}

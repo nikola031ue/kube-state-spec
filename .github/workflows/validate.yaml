@@ -164,7 +164,7 @@ jobs:
           set -euo pipefail
           order="$(yq '.releaseOrder | join(" ")' clusters/local/cluster.yaml)"
           echo "$order"
-          [[ "$order" == *"prometheus-crds"*"traefik"*"shop-operator shophub shophub-discord monitoring"* ]]
+          [[ "$order" == *"prometheus-crds"*"traefik"*"shop-operator shophub shophub-discord monitoring loki alloy"* ]]
           [ "$(yq '[.requiredSecrets[] | select(.namespace == "monitoring")] | length' clusters/local/cluster.yaml)" -eq 0 ]
       - name: Create a throwaway Grafana Secret (CI only; locally made by hand)
         run: |
@@ -177,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           ./bring-up.sh | tee /tmp/run1.txt
-          grep -q "done: 8 installed, 0 upgraded, 0 unchanged" /tmp/run1.txt
+          grep -q "done: 10 installed, 0 upgraded, 0 unchanged" /tmp/run1.txt
       - name: Traefik serves the default certificate and redirects HTTP
         run: |
           set -euo pipefail
@@ -251,7 +251,7 @@ jobs:
             kubectl -n "$1" delete pod "$pod" --wait=false >/dev/null
             if [ "$phase" = Succeeded ]; then echo yes; elif [ "$phase" = Failed ]; then echo no; else echo "unfinished ($phase)"; fi
           }
-          for t in kps-prometheus:9090/-/ready kps-alertmanager:9093/-/ready monitoring-kube-state-metrics:8080/metrics                    monitoring-prometheus-node-exporter:9100/metrics monitoring-grafana:80/login; do
+          for t in kps-prometheus:9090/-/ready kps-alertmanager:9093/-/ready monitoring-kube-state-metrics:8080/metrics                    monitoring-prometheus-node-exporter:9100/metrics monitoring-grafana:80/login loki:3100/ready alloy:12345/-/ready; do
             host="${t%%:*}"; u="http://$host.monitoring.svc.cluster.local:${t#*:}"
             inside="$(probe monitoring "$u")"; outside="$(probe default "$u")"
             echo "$host: from monitoring $inside, from default $outside"
@@ -280,11 +280,13 @@ jobs:
                    'shophub_shop_condition{shop="cishop", type="Ready"} == 0' 'shophub_shop_deletion_timestamp{shop="cishop"} == 0'                    'shophub_wallet_created{shop="cishop", wallet="cishop-w1"} > 1.7e9 and shophub_wallet_created < time() + 60'                    'shophub_wallet_condition{shop="cishop", wallet="cishop-w1", type="PaymentsWatching"}'                    'node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs"}' 'container_network_receive_bytes_total{id="/"}'; do
             for i in $(seq 45); do has "$q" && break; [ "$i" -lt 45 ] || { echo "no data: $q"; exit 1; }; sleep 2; done
           done
+      - name: Logs and exact traffic (spec 006 FR-006 to FR-009, SC-006, SC-008)
+        run: bash .github/scripts/e2e-logs.sh
       - name: Second bring-up changes nothing (SC-003)
         run: |
           set -euo pipefail
           ./bring-up.sh | tee /tmp/run2.txt
-          grep -q "done: 0 installed, 0 upgraded, 8 unchanged" /tmp/run2.txt
+          grep -q "done: 0 installed, 0 upgraded, 10 unchanged" /tmp/run2.txt
           revs="$(helm history shophub -n shophub -o json | jq length)"
           [ "$revs" -eq 1 ] || { echo "shophub has $revs revisions, expected 1"; exit 1; }
       - name: Wrong context is refused (FR-021)

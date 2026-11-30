@@ -61,6 +61,9 @@ current="$(kubectl config current-context 2>/dev/null || true)"
 KC=(--kube-context "$CONTEXT")   # helm
 KCTL=(--context "$CONTEXT")      # kubectl
 
+ERR="$(mktemp)"
+trap 'rm -f "$ERR"' EXIT
+
 echo "[cluster] $CLUSTER (context $CONTEXT)"
 
 is_registry_error() {
@@ -163,8 +166,10 @@ for i in "${!RELEASES[@]}"; do
   summary+=("$(printf '%-16s %-7s %-22s %s' "$release" "$version" "$ns" "$result")")
 
   # ---- 3.4 wait for CRDs provided by this release (FR-023) ----
-  if ! shown="$(helm show crds "$url" --version "$version" "${KC[@]}" 2>&1)"; then
-    printf '%s\n' "$shown" >&2
+  # What Helm installs with these values: `helm show crds` also lists those of switched-off subcharts.
+  # stderr apart, so that a warning can't break the YAML and hide a CRD.
+  if ! shown="$(helm template "$release" "$url" --version "$version" -n "$ns" -f "$V" --include-crds "${KC[@]}" 2>"$ERR")"; then
+    cat "$ERR" >&2
     fail 6 "$release: could not read CRDs of $url version $version"
   fi
   manifest="$(helm get manifest "$release" -n "$ns" "${KC[@]}" 2>/dev/null || true)"

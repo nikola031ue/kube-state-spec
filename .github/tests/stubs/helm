@@ -5,7 +5,8 @@
 #   HELM_LIST_<REL>           JSON for `helm list -o json --filter ^rel$` (default [])
 #   HELM_VALUES_<REL>         JSON for `helm get values -o json` (default null)
 #   HELM_MANIFEST_<REL>       YAML for `helm get manifest` (default empty)
-#   HELM_CRDS_<CHART>         YAML for `helm show crds` (default empty)
+#   HELM_CRDS_<CHART>         YAML for `helm template --include-crds` (default empty)
+#   HELM_SHOW_CRDS_<CHART>    YAML for `helm show crds`, also of switched-off subcharts (default empty)
 #   HELM_UPGRADE_FAIL_<REL>   notfound | error   (make `helm upgrade --install` fail)
 echo "helm $*" >> "${STUB_LOG:-/dev/null}"
 key() { echo "$1" | tr 'a-z.-' 'A-Z__'; }
@@ -40,7 +41,12 @@ case "${cmd[0]} ${cmd[1]-}" in
   "get manifest")
     get "HELM_MANIFEST_$(key "${cmd[2]}")"; echo ;;
   "show crds")
-    ref="${cmd[2]}"; get "HELM_CRDS_$(key "${ref##*/}")"; echo ;;
+    ref="${cmd[2]}"; get "HELM_SHOW_CRDS_$(key "${ref##*/}")"; echo ;;
+  "template "*)
+    ref="${cmd[2]}"
+    echo "warning: something: [unbalanced" >&2
+    [[ " ${cmd[*]} " == *" --include-crds "* && -n "$(flag -f)" ]] && get "HELM_CRDS_$(key "${ref##*/}")"
+    echo ;;
   "upgrade --install")
     rel="${cmd[2]}"
     case "$(get "HELM_UPGRADE_FAIL_$(key "$rel")")" in

@@ -251,7 +251,16 @@ crd() { # crd NAME -> CRD manifest
   ! grep -q '^kubectl.* wait' "$STUB_LOG"
 }
 
-@test "CRDs from show crds and from the manifest are both waited on" {
+@test "regression: CRDs of a switched-off subchart are not waited for (Loki's chart)" {
+  export HELM_SHOW_CRDS_SHOP_OPERATOR="$(crd never.example.com)"
+  export HELM_CRDS_SHOP_OPERATOR="$(crd shops.shophub.io)"
+  run ./bring-up.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"crds: shops.shophub.io Established"* ]]
+  ! grep -q 'never.example.com' "$STUB_LOG"
+}
+
+@test "CRDs from the chart and from the manifest are both waited on" {
   export HELM_CRDS_SHOP_OPERATOR="$(crd shops.shophub.dev)"
   export HELM_MANIFEST_SHOP_OPERATOR="$(crd wallets.shophub.dev)"
   CRD_WAIT_TIMEOUT=7s run ./bring-up.sh
