@@ -14,7 +14,7 @@ loki:
         schema: v13
         index: {prefix: index_, period: 24h}
   limits_config:
-    retention_period: 24h            # Loki's minimum; the disk is bounded by it and by the intake
+    retention_period: 24h            # the disk is bounded by it and by the intake
     ingestion_rate_mb: 1
     ingestion_burst_size_mb: 2
     # A line that is too long is cut, not lost: the traffic panels then show it as unreadable.

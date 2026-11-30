@@ -123,6 +123,19 @@ jobs:
           chmod +x .github/tests/stubs/* bring-up.sh
           bats .github/tests/bring-up.bats
 
+  retention:
+    name: retention (${{ matrix.store }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [loki, prometheus]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-tools
+      - name: Old data is deleted, newer data kept (spec 006 FR-021, SC-014)
+        run: bash .github/scripts/e2e-retention.sh ${{ matrix.store }}
+
   e2e:
     name: e2e
     runs-on: ubuntu-latest
