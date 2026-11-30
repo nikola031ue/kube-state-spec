@@ -95,7 +95,10 @@ req 2 "/s500" "${B[@]}"
 curl -sk -o /dev/null --resolve "$OTHER.shops.localhost:29443:127.0.0.1" "https://$OTHER.shops.localhost:29443/s404/other"
 for _ in 1 2 3 4 5; do curl -s -o /dev/null -H "Host: $HOST" http://127.0.0.1:29080/s404/plain; done
 
-LOG="{log=\"access\"} |= \"$HOST\" | json host=\"RequestHost\", status=\"DownstreamStatus\", path=\"RequestPath\", client=\"ClientHost\", agent=\"[\\\"request_User-Agent\\\"]\", bytes=\"DownstreamContentSize\" | __error__=\"\" | host=\"$HOST\" | path!=\"/warmup\""
+# Whole lines only: a cut one can still hold the host.
+WHOLE='|~ "\"time\":\"[^\"]+\"}$"'
+UNREADABLE="(sum(count_over_time({log=\"access\"} ${WHOLE/|~/!~} [1h])) or vector(0)) + (sum(count_over_time({log=\"access\"} $WHOLE | json | __error__!=\"\" [1h])) or vector(0))"
+LOG="{log=\"access\"} $WHOLE |= \"$HOST\" | json host=\"RequestHost\", status=\"DownstreamStatus\", path=\"RequestPath\", client=\"ClientHost\", agent=\"[\\\"request_User-Agent\\\"]\", bytes=\"DownstreamContentSize\" | __error__=\"\" | host=\"$HOST\" | path!=\"/warmup\""
 expect "all requests" "sum(count_over_time($LOG [1h]))" 62
 expect "2xx and 3xx" "sum(count_over_time($LOG | status=~\"[23]..\" [1h]))" 50
 expect "4xx and 5xx" "sum(count_over_time($LOG | status=~\"[45]..\" [1h]))" 12
@@ -104,7 +107,7 @@ expect "404 on b, its query not logged" "sum(count_over_time($LOG | status=\"404
 expect "paths with a 404" "count(sum by (path) (count_over_time($LOG | status=\"404\" [1h])))" 3
 expect "visitors" "count(sum by (client, agent) (count_over_time($LOG [1h])))" 2
 expect "bytes of the 200s" "sum(sum_over_time($LOG | status=\"200\" | unwrap bytes | __error__=\"\" [1h]))" 400
-expect "unreadable lines" "sum(count_over_time({log=\"access\"} | json | __error__!=\"\" [1h])) or vector(0)" 0
+expect "unreadable lines" "$UNREADABLE" 0
 expect "the other shop's 404" "sum(count_over_time({log=\"access\"} |= \"/s404/other\" [1h]))" 1
 [ "$(val 'sum(count_over_time({log="access"} |= "/s404/plain" [1h]))')" = none ] || fail "plain HTTP is counted"
 
@@ -122,7 +125,7 @@ kubectl -n traefik get deploy traefik -o json | jq -e '[.spec.template.spec.cont
 # --- A cut line is seen as unreadable and doesn't break the counts. (An access log line written to the
 # log of a pod in Traefik's namespace, the way Traefik's own arrives.)
 kubectl -n traefik run cut-line --image=busybox:1.36 --restart=Never -- echo "{\"RequestHost\":\"$HOST\",\"RequestPa"
-expect "unreadable lines after a cut one" "sum(count_over_time({log=\"access\"} | json | __error__!=\"\" [1h])) or vector(0)" 1
+expect "unreadable lines after a cut one" "$UNREADABLE" 1
 expect "all requests still" "sum(count_over_time($LOG [1h]))" 62
 kubectl -n traefik delete pod cut-line --wait=false
 
