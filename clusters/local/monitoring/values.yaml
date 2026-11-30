@@ -119,7 +119,27 @@ grafana:
       apiVersion: 1
       datasources:
         - {name: Prometheus, type: prometheus, uid: prometheus, access: proxy, url: "http://kps-prometheus.monitoring:9090", isDefault: true}
-        - {name: Loki, type: loki, uid: loki, access: proxy, url: "http://loki.monitoring:3100"}
+        # "$$" is how Grafana's provisioning writes "$".
+        - name: Loki
+          type: loki
+          uid: loki
+          access: proxy
+          url: "http://loki.monitoring:3100"
+          jsonData:
+            derivedFields:
+              - {name: Trace, matcherRegex: "trace=([0-9a-f]{32})", url: "$${__value.raw}", datasourceUid: tempo}
+        - name: Tempo
+          type: tempo
+          uid: tempo
+          access: proxy
+          url: "http://tempo.monitoring:3200"
+          jsonData:
+            tracesToLogsV2:
+              datasourceUid: loki
+              spanStartTimeShift: "-5m"
+              spanEndTimeShift: "5m"
+              customQuery: true
+              query: '{namespace=~"shops|shophub"} |= "$${__trace.traceId}"'
 
 prometheus-node-exporter:
   # With the host's network, every pod could read the port: NetworkPolicies don't apply there (FR-006).
@@ -211,3 +231,17 @@ extraManifests:
             - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
               podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
           ports: [{protocol: TCP, port: 3000}]
+  # Traces: only what shops and ShopHub send (FR-006).
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: monitoring-tempo, namespace: monitoring}
+    spec:
+      podSelector: {matchLabels: {app.kubernetes.io/name: tempo}}
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: shops}}
+              podSelector: {matchLabels: {app.kubernetes.io/name: shop}}
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: shophub}}
+              podSelector: {matchLabels: {app.kubernetes.io/name: shophub}}
+          ports: [{protocol: TCP, port: 4318}]

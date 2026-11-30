@@ -1,0 +1,32 @@
+# Trace store (spec 006 FR-021, FR-023; contracts/monitoring.md): one copy on disk. No secrets, no route;
+# NetworkPolicy "monitoring-tempo" (release monitoring) lets only shops and ShopHub send.
+tempo:
+  retention: 24h                     # the disk is bounded by it and by the intake
+  reportingEnabled: false
+  receivers:
+    # The chart can't leave Jaeger out: only one protocol, reachable from nowhere.
+    jaeger:
+      protocols:
+        grpc: {endpoint: "127.0.0.1:14250"}
+        thrift_binary: null
+        thrift_compact: null
+        thrift_http: null
+    otlp:
+      protocols:
+        grpc: null
+        http: {endpoint: "0.0.0.0:4318"}
+  overrides:
+    defaults:
+      ingestion:
+        rate_limit_bytes: 1000000
+        burst_size_bytes: 2000000
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 448Mi}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+    seccompProfile: {type: RuntimeDefault}
+persistence: {enabled: true, size: 2Gi}
+serviceAccount: {automountServiceAccountToken: false}

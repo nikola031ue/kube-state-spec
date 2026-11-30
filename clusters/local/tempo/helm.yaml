@@ -1,0 +1,38 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: tempo
+  namespace: flux-system
+spec:
+  interval: 10m
+  # Upstream chart: allowed only at the exact version in .github/upstream-charts.yaml.
+  url: oci://ghcr.io/grafana-community/helm-charts/tempo
+  ref:
+    tag: "3.2.1"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tempo
+  namespace: flux-system
+spec:
+  interval: 10m
+  releaseName: tempo
+  targetNamespace: monitoring
+  install:
+    createNamespace: true
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  dependsOn:
+    - name: monitoring
+  chartRef:
+    kind: OCIRepository
+    name: tempo
+  valuesFrom:
+    - kind: ConfigMap
+      name: tempo-values
+      valuesKey: values.yaml
