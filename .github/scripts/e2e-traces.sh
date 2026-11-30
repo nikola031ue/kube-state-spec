@@ -58,8 +58,8 @@ same "another pod in shops sends" "$(probe shops ci=probe 4318/v1/traces)" refus
 same "another pod in shophub sends" "$(probe shophub ci=probe 4318/v1/traces)" refused
 same "a pod elsewhere sends" "$(probe default app.kubernetes.io/name=shop 4318/v1/traces)" refused
 same "a shop reads" "$(probe shops app.kubernetes.io/name=shop 3200/ready)" refused
-same "a shop reaches Prometheus" "$(probe shops app.kubernetes.io/name=shop 9090/-/ready kps-prometheus)" refused
-same "this namespace reaches Prometheus (control)" "$(probe monitoring ci=probe 9090/-/ready kps-prometheus)" 200
+same "a shop reaches Prometheus" "$(probe shops app.kubernetes.io/name=shop 9090/api/v1/query?query=1 kps-prometheus)" refused
+same "this namespace reaches Prometheus (control)" "$(probe monitoring ci=probe 9090/api/v1/query?query=1 kps-prometheus)" 200
 same "this namespace reads (control)" "$(probe monitoring ci=probe 3200/ready)" 200
 for p in 4317 14268 9411; do same "port $p is closed, also here" "$(probe monitoring ci=probe $p/)" refused; done
 
