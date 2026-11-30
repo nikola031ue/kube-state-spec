@@ -44,14 +44,13 @@ same "by id" "$(found $A)" 200
 same "another id" "$(found ffffffffffffffffffffffffffffffff)" 404
 
 # --- Who may send and who may read: shop and ShopHub pods may send, nobody else; only this namespace reads.
-url=http://tempo.monitoring.svc.cluster.local
-probe() { # namespace labels port -> code, or "refused"
+probe() { # namespace labels port[/path] [host] -> code, "refused" (no connection) or "open" (not HTTP)
   local pod="probe-$RANDOM$RANDOM" out
   kubectl -n "$1" run "$pod" --labels="$2" --image=curlimages/curl:8.16.0 --restart=Never -- \
-    sh -c "curl -s -o /dev/null -m 6 -w '%{http_code}' -H 'Content-Type: application/json' -d '{\"resourceSpans\":[]}' $url:$3 || true" >/dev/null
+    sh -c "curl -s -o /dev/null -m 6 -w '%{http_code}' -H 'Content-Type: application/json' -d '{\"resourceSpans\":[]}' http://${4-tempo}.monitoring.svc.cluster.local:$3; echo \" \$?\"" >/dev/null
   kubectl -n "$1" wait "pod/$pod" --for=jsonpath='{.status.phase}'=Succeeded --timeout=90s >/dev/null
   out="$(kubectl -n "$1" logs "$pod")"; kubectl -n "$1" delete pod "$pod" --wait=false >/dev/null
-  if [[ "$out" == 000* ]]; then echo refused; else echo "$out"; fi
+  case "$out" in "000 7" | "000 28") echo refused;; 000*) echo open;; *) echo "${out%% *}";; esac
 }
 same "a shop sends" "$(probe shops app.kubernetes.io/name=shop 4318/v1/traces)" 200
 same "ShopHub sends" "$(probe shophub app.kubernetes.io/name=shophub,ci=probe 4318/v1/traces)" 200
@@ -59,7 +58,8 @@ same "another pod in shops sends" "$(probe shops ci=probe 4318/v1/traces)" refus
 same "another pod in shophub sends" "$(probe shophub ci=probe 4318/v1/traces)" refused
 same "a pod elsewhere sends" "$(probe default app.kubernetes.io/name=shop 4318/v1/traces)" refused
 same "a shop reads" "$(probe shops app.kubernetes.io/name=shop 3200/ready)" refused
-same "a shop reaches Prometheus" "$(probe shops app.kubernetes.io/name=shop 9090/)" refused
+same "a shop reaches Prometheus" "$(probe shops app.kubernetes.io/name=shop 9090/-/ready kps-prometheus)" refused
+same "this namespace reaches Prometheus (control)" "$(probe monitoring ci=probe 9090/-/ready kps-prometheus)" 200
 same "this namespace reads (control)" "$(probe monitoring ci=probe 3200/ready)" 200
 for p in 4317 14268 9411; do same "port $p is closed, also here" "$(probe monitoring ci=probe $p/)" refused; done
 
