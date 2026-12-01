@@ -218,8 +218,8 @@ the other order. A Shop is then deleted through the ShopHub panel or API, not `k
 
 ### Monitoring
 
-Spec 006: Prometheus, Alertmanager, Grafana, Loki and Alloy, in namespace `monitoring`. Only their CRDs
-(`prometheus-crds`) come before the platform; the stack (with Loki and Alloy, the logs) comes **last**, so if it fails, the
+Spec 006: Prometheus, Alertmanager, Grafana, Loki, Alloy and Tempo, in namespace `monitoring`. Only their CRDs
+(`prometheus-crds`) come before the platform; the stack (with Loki and Alloy for logs, Tempo for traces) comes **last**, so if it fails, the
 platform is already installed. Grafana's sign-in is a Secret made **by hand**, once per cluster, with
 a strong password (port 443 listens on every interface of the PC):
 
@@ -233,7 +233,26 @@ unset GRAFANA_PW
 
 Without it only the `monitoring` release fails. Open `https://grafana.localhost`. Alerts go to the
 `platform-alerts` Discord channel. The memory limits of all monitoring releases together stay under
-2.5 GB (`memory` check). Dashboards and rules: `shophub` chart.
+2.5 GB (`memory` check). Dashboards and rules: `shophub` chart; each shop's own: `shop-operator` chart.
+
+Metrics, logs and traces are kept for **one day**. The access log of the entry point (JSON, no query and
+no header but the browser's name) feeds the traffic panels. Nothing in the namespace answers other
+namespaces, except Grafana to Traefik and Tempo's intake to shops and ShopHub.
+
+Known limits:
+
+- **Tempo can be killed by reading it.** Reading thousands of traces by id in a row, or wide searches, can push it
+  over its 448 MiB; it restarts by itself, but what came in meanwhile is lost. Keep the time range short.
+- **No alert on an OOM kill or a pod restart.**
+- Paths in the access log contain order references, and behind Docker Desktop all visitors share one
+  address, so unique visitors differ by browser only.
+- Pods of one app share a log stream: lines more than an hour behind newer ones are refused ("lost" on the
+  dashboards).
+- `NodeDiskLow` sees the VM's disk, not a full Windows drive.
+
+To stop the monitoring by hand, scale the `kps-operator` Deployment to 0 first (it would bring the others
+back). Alloy and node-exporter are DaemonSets: they have no replica count and need a `nodeSelector`
+that matches no node. Shops, payments and ShopHub go on without it (spec 006 SC-012).
 
 ## Bring-up
 
