@@ -188,7 +188,8 @@ jobs:
           order="$(yq '.releaseOrder | join(" ")' clusters/local/cluster.yaml)"
           echo "$order"
           [[ "$order" == *"prometheus-crds"*"traefik"*"shop-operator shophub shophub-discord monitoring loki alloy tempo"* ]]
-          [ "$(yq '[.requiredSecrets[] | select(.namespace == "monitoring")] | length' clusters/local/cluster.yaml)" -eq 0 ]
+          # monitoring-grafana is required since spec 007 (maintainer, 2026-12-02); 006 FR-022 had left it optional.
+          [ "$(yq '[.requiredSecrets[] | select(.namespace == "monitoring")] | length' clusters/local/cluster.yaml)" -eq 1 ]
       - name: Create a throwaway Grafana Secret (CI only; locally made by hand)
         run: |
           set -euo pipefail
@@ -196,6 +197,27 @@ jobs:
           openssl rand -hex 16 | tr -d '\n' > "$RUNNER_TEMP/grafana-pw"
           kubectl create secret generic monitoring-grafana -n monitoring --from-literal=admin-user=admin \
             --from-file=admin-password="$RUNNER_TEMP/grafana-pw"
+      - name: Missing operator Secrets stop bring-up before any release (exit 7)
+        run: |
+          set +e; ./bring-up.sh > /tmp/run0b.txt 2>&1; rc=$?; set -e
+          cat /tmp/run0b.txt
+          [ "$rc" -eq 7 ] || { echo "expected exit 7, got $rc"; exit 1; }
+          grep -q "shop-operator-system/shop-operator-discord" /tmp/run0b.txt
+          [ "$(helm list -A -q | wc -l)" -eq 0 ] || { echo "a release was installed"; exit 1; }
+      - name: Create throwaway operator Secrets (CI only; locally made by hand)
+        # No real token or provider: the RPC URL points at a closed local port (the watcher reports
+        # ProviderError, no chain is contacted, spec 005 FR-019), and the guild ID is blanked in the
+        # working copy (never committed), so the operator reports missing Discord credentials, as before,
+        # instead of calling Discord with a fake token.
+        run: |
+          set -euo pipefail
+          yq -i '.discord.guildID = ""' clusters/local/shop-operator/values.yaml
+          kubectl create namespace shop-operator-system
+          openssl rand -hex 24 | tr -d '\n' > "$RUNNER_TEMP/discord-token"
+          printf 'http://127.0.0.1:9' > "$RUNNER_TEMP/rpc-url"
+          kubectl create secret generic shop-operator-discord -n shop-operator-system --from-file=token="$RUNNER_TEMP/discord-token"
+          kubectl create secret generic shop-operator-rpc -n shop-operator-system --from-file=url="$RUNNER_TEMP/rpc-url"
+          rm "$RUNNER_TEMP/discord-token" "$RUNNER_TEMP/rpc-url"
       - name: First bring-up installs every release
         run: |
           set -euo pipefail

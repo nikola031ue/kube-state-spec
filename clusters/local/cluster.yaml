@@ -27,3 +27,27 @@ requiredSecrets:                 # hand-made Secrets (never in git); bring-up.sh
         kubectl create namespace traefik
         kubectl create secret tls shophub-tls -n traefik --cert=shophub.pem --key=shophub-key.pem
         rm shophub.pem shophub-key.pem
+  - name: shop-operator-discord  # the Discord bot token (README "Discord")
+    namespace: shop-operator-system
+    release: shop-operator
+    help: |
+      Create the Discord bot token Secret once per cluster (README "Discord"), from a file so the token stays
+      out of shell history, or restore it from your own backup with kubectl apply -f <file>:
+        kubectl create namespace shop-operator-system
+        kubectl create secret generic shop-operator-discord -n shop-operator-system --from-file=token=<token-file>
+  - name: shop-operator-rpc      # the Sepolia provider URL with its API key (README "Payments")
+    namespace: shop-operator-system
+    release: shop-operator
+    help: |
+      Create the chain provider Secret once per cluster (README "Payments"), from a file, or restore it from your
+      own backup with kubectl apply -f <file>:
+        kubectl create namespace shop-operator-system
+        kubectl create secret generic shop-operator-rpc -n shop-operator-system --from-file=url=<url-file>
+  - name: monitoring-grafana     # Grafana's sign-in (README "Monitoring"); required since spec 007 (was optional, 006 FR-022)
+    namespace: monitoring
+    release: monitoring
+    help: |
+      Create Grafana's sign-in once per cluster (README "Monitoring"), or restore it from your own backup with
+      kubectl apply -f <file>:
+        kubectl create namespace monitoring
+        kubectl create secret generic monitoring-grafana -n monitoring --from-literal=admin-user=admin --from-file=admin-password=<password-file>
