@@ -351,6 +351,15 @@ folders stay unchanged (see the plan's risk note about where Flux bootstraps its
 | `secrets-scan` | no literal secrets in `values.yaml` |
 | `unit` | `bring-up.sh` tests with stubbed `helm`/`kubectl` |
 | `e2e` | kind cluster: missing TLS Secret stops with exit 7; bring-up twice, second run all `unchanged`; Traefik redirect, default certificate and `traefik-proxies` DNS; wrong context refused. kind has no LoadBalancer, so CI runs Traefik as NodePort and uses a throwaway self-signed Secret |
+| `retention (loki)`, `retention (prometheus)`, `retention (tempo)` | old data is deleted and newer data kept in each store (spec 006 FR-021) |
+| `title / check` | shared: the PR title is a Conventional Commit |
+| `workflows / check` | shared: actionlint and the workflow rules (spec 007) |
+
+All checks above are required. Every PR also runs two shared checks from helm-charts-spec, pinned to a tag commit (`@<sha> # vX.Y.Z`):
+`title / check` (the PR title must be a Conventional Commit; squash merges land with the PR title) and `workflows / check`
+(actionlint, GitHub-hosted runners only, `GITHUB_TOKEN` as the only secret, every action pinned to a commit). Every job has a time
+limit. Dependabot proposes action updates once a month in one PR (`.github/dependabot.yml`). The full contract is
+`shophub-specs/specs/007-ci/contracts/ci.md`.
 
 ## Branch protection
 
@@ -361,7 +370,8 @@ approvals; self-review + required CI instead):
 gh api -X PUT repos/nikola031ue/kube-state-spec/branches/main/protection --input - <<'EOF'
 {
   "required_status_checks": { "strict": true,
-    "contexts": ["layout", "schema", "charts-exist", "render", "secrets-scan", "unit", "e2e"] },
+    "contexts": ["layout", "schema", "charts-exist", "render", "secrets-scan", "unit", "e2e", "pairing", "memory",
+      "retention (loki)", "retention (prometheus)", "retention (tempo)", "title / check", "workflows / check"] },
   "enforce_admins": true,
   "required_pull_request_reviews": { "required_approving_review_count": 0 },
   "restrictions": null,
