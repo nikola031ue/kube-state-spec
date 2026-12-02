@@ -2,7 +2,7 @@
 # CNPG Secret shophub-db-app the chart's database creates.
 # The ShopHub image. Pinned SemVer only, never "latest".
 image:
-  tag: "0.5.0"
+  tag: "0.5.1"
 # Traces (spec 006 FR-023): the release "tempo".
 tracing:
   otlpEndpoint: http://tempo.monitoring:4318
